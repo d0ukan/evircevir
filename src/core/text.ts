@@ -21,6 +21,11 @@ const HALLUCINATIONS = [
   'Продолжение следует...',
   'Субтитры создавал DimaTorzok',
   'you',
+  // Whisper names background sound when there is no speech.
+  'Music',
+  'Müzik',
+  'Applause',
+  'Alkış',
 ];
 
 function normalize(text: string): string {

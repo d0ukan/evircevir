@@ -6,7 +6,9 @@ declare class AudioWorkletProcessor {
 }
 
 class PcmTap extends AudioWorkletProcessor {
-  private buf = new Float32Array(Math.round(sampleRate / 10));
+  // Fixed size: after postMessage transfers the buffer, buf.length reads 0.
+  private readonly size = Math.round(sampleRate / 10);
+  private buf = new Float32Array(this.size);
   private fill = 0;
 
   process(inputs: Float32Array[][]): boolean {
@@ -17,9 +19,9 @@ class PcmTap extends AudioWorkletProcessor {
       let s = 0;
       for (const ch of channels) s += ch[i];
       this.buf[this.fill++] = s / channels.length;
-      if (this.fill === this.buf.length) {
+      if (this.fill === this.size) {
         this.port.postMessage(this.buf, [this.buf.buffer]);
-        this.buf = new Float32Array(this.buf.length);
+        this.buf = new Float32Array(this.size);
         this.fill = 0;
       }
     }

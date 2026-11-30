@@ -15,11 +15,17 @@ interface CaptureApi {
 
 const api = (window as unknown as { captureApi: CaptureApi }).captureApi;
 
-type Tap = { ctx: AudioContext; stream: MediaStream };
+// The nodes are kept here on purpose: Chromium may garbage-collect an
+// unreferenced MediaStreamAudioSourceNode, which silently stops the audio.
+type Tap = { ctx: AudioContext; stream: MediaStream; nodes: AudioNode[] };
 const taps: Tap[] = [];
 
 async function tap(stream: MediaStream, id: 'listen' | 'speak'): Promise<void> {
   const ctx = new AudioContext();
+  ctx.onstatechange = () => {
+    if (ctx.state !== 'running' && ctx.state !== 'closed') api.log(`${id === 'listen' ? 'Sistem sesi' : 'Mikrofon'} durdu (${ctx.state})`);
+  };
+  if (ctx.state !== 'running') await ctx.resume().catch(() => undefined);
   await ctx.audioWorklet.addModule('pcm-worklet.js');
   const source = ctx.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(ctx, 'pcm-tap');
@@ -29,21 +35,28 @@ async function tap(stream: MediaStream, id: 'listen' | 'speak'): Promise<void> {
   const mute = ctx.createGain();
   mute.gain.value = 0;
   node.connect(mute).connect(ctx.destination);
-  taps.push({ ctx, stream });
+  taps.push({ ctx, stream, nodes: [source, node, mute] });
+}
+
+function watch(stream: MediaStream, name: string): MediaStream {
+  for (const t of stream.getTracks()) t.addEventListener('ended', () => api.log(`${name}: ${t.kind} kanalı kapandı`));
+  return stream;
 }
 
 async function systemAudio(): Promise<MediaStream> {
   try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-    for (const t of stream.getVideoTracks()) t.stop();
+    // Stopping the video track would end the whole capture (and the loopback
+    // audio with it), so keep it tiny and disabled instead.
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: 320, height: 180, frameRate: 1 }, audio: true });
+    for (const t of stream.getVideoTracks()) t.enabled = false;
     if (stream.getAudioTracks().length === 0) throw new Error('ses kanalı gelmedi');
-    return stream;
+    return watch(stream, 'Sistem sesi');
   } catch (err) {
     api.log(`getDisplayMedia başarısız (${(err as Error).message}); eski yöntem deneniyor`);
     const legacy = { mandatory: { chromeMediaSource: 'desktop' } } as unknown as MediaTrackConstraints;
     const stream = await navigator.mediaDevices.getUserMedia({ audio: legacy, video: legacy });
-    for (const t of stream.getVideoTracks()) t.stop();
-    return stream;
+    for (const t of stream.getVideoTracks()) t.enabled = false;
+    return watch(stream, 'Sistem sesi');
   }
 }
 
@@ -122,7 +135,12 @@ async function pump(): Promise<void> {
       const url = URL.createObjectURL(new Blob([req.wav as BlobPart], { type: 'audio/wav' }));
       try {
         const cable = await outputId(req.outputDevice);
-        if (!cable && !req.monitor) api.log(`"${req.outputDevice}" adlı çıkış cihazı bulunamadı; ses varsayılan hoparlöre gidiyor`);
+        if (!cable && !req.monitor) {
+          // Playing on the speakers instead would be heard by the mic and the
+          // loopback capture again: an endless echo. Skip it.
+          api.log(`"${req.outputDevice}" adlı çıkış cihazı yok (VB-Cable kurulu mu?); çevrilmiş ses çalınmadı`);
+          continue;
+        }
         const plays = [playOn(url, cable)];
         if (req.monitor && cable) plays.push(playOn(url, null));
         await Promise.all(plays);

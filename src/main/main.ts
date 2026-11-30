@@ -1,4 +1,5 @@
 import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, session } from 'electron';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { VOICES, voiceFor } from '../core/catalog';
 import { LANGUAGES } from '../core/languages';
@@ -34,9 +35,15 @@ const llama = new Llama();
 let piper: Piper;
 let pipeline: Pipeline;
 
+/** CC_AUTOSTART debug output, written synchronously so nothing is lost on quit. */
+function debug(line: string): void {
+  fs.appendFileSync(path.join(DATA_DIR, 'debug.log'), `${new Date().toISOString().slice(11, 19)} ${line}\n`);
+}
+
 function log(line: string): void {
   const stamp = new Date().toLocaleTimeString('tr-TR');
   logLines.push(`${stamp}  ${line}`);
+  if (process.env.CC_AUTOSTART) debug(`[log] ${line}`);
   if (logLines.length > 200) logLines.shift();
   pushStatus();
 }
@@ -52,6 +59,7 @@ function pushStatus(): void {
 function setEngine(state: EngineState, text: string): void {
   engine = state;
   message = text;
+  if (state === 'error') log(`Hata: ${text}`);
   pushStatus();
 }
 
@@ -127,8 +135,12 @@ function createCapture(): void {
 }
 
 function setupPermissions(): void {
-  const allowed = new Set(['media', 'speaker-selection', 'clipboard-sanitized-write']);
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
+  // display-capture: getDisplayMedia (system audio through Windows loopback).
+  const allowed = new Set(['media', 'display-capture', 'speaker-selection', 'clipboard-sanitized-write']);
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    if (!allowed.has(permission)) log(`İzin reddedildi: ${permission}`);
+    callback(allowed.has(permission));
+  });
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
   // System audio: the capture page asks for a display stream; answer with the
   // primary screen plus Windows loopback audio (the video track is dropped).
@@ -202,7 +214,6 @@ async function startEngine(): Promise<void> {
   } catch (err) {
     await stopEngine();
     setEngine('error', (err as Error).message);
-    log(`Başlatılamadı: ${(err as Error).message}`);
   }
 }
 
@@ -270,7 +281,17 @@ function wireIpc(): void {
     }
   });
 
+  let peak = 0;
+  let peakAt = Date.now();
   ipcMain.on('pcm', (_e, chunk: PcmChunk) => {
+    if (process.env.CC_AUTOSTART) {
+      for (const v of chunk.data) peak = Math.max(peak, Math.abs(v));
+      if (Date.now() - peakAt > 2000) {
+        debug(`[pcm] ${chunk.stream} rate=${chunk.rate} peak=${peak.toFixed(3)}`);
+        peak = 0;
+        peakAt = Date.now();
+      }
+    }
     if (engine === 'running' && !(chunk.stream === 'speak' && speakPaused)) pipeline.push(chunk.stream, chunk.rate, chunk.data);
   });
   ipcMain.on('capture:log', (_e, line: string) => log(line));
@@ -328,7 +349,10 @@ if (!app.requestSingleInstanceLock()) {
     settings = loadSettings();
     piper = new Piper(paths.tts());
     pipeline = new Pipeline(() => settings, whisper, llama, {
-      subtitle: (line: SubtitleLine) => overlay?.webContents.send('subtitle', line),
+      subtitle: (line: SubtitleLine) => {
+        if (process.env.CC_AUTOSTART && line.final && line.translation) debug(`[sub] ${line.lang}: ${line.original} => ${line.translation}`);
+        overlay?.webContents.send('subtitle', line);
+      },
       speak,
       log,
       level: (stream: StreamId, speaking: boolean) => overlay?.webContents.send('level', { stream, speaking }),
@@ -340,6 +364,11 @@ if (!app.requestSingleInstanceLock()) {
     createControl();
     registerShortcut();
     if (process.env.CC_SMOKE) smoke(process.env.CC_SMOKE);
+    // CC_AUTOSTART=<seconds>: press Start by itself, print the log, quit after that many seconds.
+    if (process.env.CC_AUTOSTART) {
+      setTimeout(() => void runSetup().then(() => startEngine()), 2000);
+      setTimeout(() => app.quit(), Number(process.env.CC_AUTOSTART) * 1000);
+    }
   });
 
   app.on('will-quit', () => {
