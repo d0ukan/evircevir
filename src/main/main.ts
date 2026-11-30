@@ -10,6 +10,15 @@ import { loadSettings, saveSettings } from './settings';
 
 const MUTE_SHORTCUT = 'CommandOrControl+Shift+M';
 
+// Keep everything (engines, models, settings, Chromium caches) next to the app
+// instead of %APPDATA% on C:. Override with CC_DATA_DIR.
+const DATA_DIR =
+  process.env.CC_DATA_DIR ||
+  (app.isPackaged ? path.join(path.dirname(process.execPath), 'data') : path.join(app.getAppPath(), 'data'));
+app.setPath('userData', DATA_DIR);
+app.setPath('sessionData', DATA_DIR);
+app.setPath('crashDumps', path.join(DATA_DIR, 'crashes'));
+
 let settings: Settings;
 let control: BrowserWindow | null = null;
 let overlay: BrowserWindow | null = null;
