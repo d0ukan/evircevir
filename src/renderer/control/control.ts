@@ -51,8 +51,14 @@ function fill(select: HTMLSelectElement, items: { value: string; label: string }
   select.value = value;
 }
 
+function syncCards(): void {
+  $('listenCard').classList.toggle('on', settings.listen.enabled);
+  $('speakCard').classList.toggle('on', settings.speak.enabled);
+}
+
 async function save(patch: unknown): Promise<void> {
   settings = await api.setSettings(patch);
+  syncCards();
 }
 
 function bindCheck(id: string, get: () => boolean, patch: (v: boolean) => unknown): void {
@@ -83,17 +89,19 @@ async function loadDevices(): Promise<void> {
 function renderStatus(s: Status): void {
   engine = s.engine;
   $('message').textContent = s.message;
-  $('message').className = s.engine === 'error' ? 'bad' : s.engine === 'running' ? 'ok' : 'muted';
+  $('message').className = s.engine === 'error' ? 'error' : '';
+  $('statusDot').className = `dot ${s.engine}`;
   const toggle = $<HTMLButtonElement>('toggle');
-  toggle.textContent = s.engine === 'running' ? 'Durdur' : s.engine === 'starting' ? 'Başlatılıyor…' : 'Başlat';
+  $('toggleLabel').textContent = s.engine === 'running' ? 'Durdur' : s.engine === 'starting' ? 'Yükleniyor' : 'Başlat';
   toggle.disabled = s.engine === 'starting' || s.setup.active;
   toggle.classList.toggle('running', s.engine === 'running');
+  toggle.classList.toggle('starting', s.engine === 'starting');
 
   $('assets').replaceChildren(
     ...s.assets.map((a) => {
       const li = document.createElement('li');
       const mark = document.createElement('span');
-      mark.className = a.ready ? 'ok' : 'bad';
+      mark.className = `mark ${a.ready ? 'ok' : 'bad'}`;
       mark.textContent = a.ready ? '✓' : '✗';
       const label = document.createElement('span');
       label.textContent = a.label;
@@ -105,6 +113,8 @@ function renderStatus(s: Status): void {
     }),
   );
   const missing = s.assets.some((a) => !a.ready);
+  // The setup card only matters while something is missing, downloading or failed.
+  $('setupCard').hidden = !missing && !s.setup.active && !s.setup.error;
   const setupBtn = $<HTMLButtonElement>('setup');
   setupBtn.disabled = s.setup.active || !missing;
   setupBtn.textContent = s.setup.active ? 'İndiriliyor…' : missing ? 'Eksik dosyaları indir' : 'Her şey hazır';
@@ -159,6 +169,14 @@ async function init(): Promise<void> {
     $('testResult').textContent = r === 'ok' ? 'Çalındı (hem kabloya hem hoparlöre)' : r;
   };
 
+  $('copyLog').onclick = async (e) => {
+    e.preventDefault();
+    await navigator.clipboard.writeText($('log').textContent ?? '');
+    $('copyLog').textContent = 'Kopyalandı';
+    setTimeout(() => ($('copyLog').textContent = 'Kopyala'), 1500);
+  };
+
+  syncCards();
   api.onStatus(renderStatus);
   renderStatus(await api.getStatus());
   await loadDevices();

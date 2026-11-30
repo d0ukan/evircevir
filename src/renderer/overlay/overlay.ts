@@ -55,7 +55,7 @@ function render(): void {
     if (!on) continue;
     const b = document.createElement('span');
     b.className = 'badge live';
-    b.textContent = stream === 'speak' ? '● Sen konuşuyorsun' : '● Dinleniyor';
+    b.textContent = stream === 'speak' ? 'Sen konuşuyorsun' : 'Dinleniyor';
     badges.push(b);
   }
   if (paused) {

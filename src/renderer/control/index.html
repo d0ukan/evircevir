@@ -7,64 +7,113 @@
   <title>Canlı Çeviri</title>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Canlı Çeviri</h1>
-      <div id="message" class="muted">Yükleniyor…</div>
+  <div id="titlebar">
+    <div class="brand">
+      <span class="logo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M8.5 4v2c0 4-2 7-4.5 8.5M6 10c1.5 2.5 3.5 4 6 4.5" /><path d="M13 20l4-9 4 9M14.5 17h5" /></svg>
+      </span>
+      <span>Canlı Çeviri</span>
     </div>
-    <button id="toggle" class="primary">Başlat</button>
-  </header>
+  </div>
 
-  <section>
-    <h2>Kurulum</h2>
-    <ul id="assets"></ul>
-    <div id="setupRow">
-      <button id="setup">Eksik dosyaları indir</button>
+  <main>
+    <section class="hero">
+      <div class="hero-text">
+        <div class="status-line"><span id="statusDot" class="dot"></span><span id="message">Yükleniyor…</span></div>
+        <div class="hero-sub muted">Her şey bu bilgisayarda çalışır — internet ve API gerekmez.</div>
+      </div>
+      <button id="toggle" class="power" title="Başlat / Durdur">
+        <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
+        <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg>
+        <svg class="i-wait" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /></svg>
+        <span id="toggleLabel">Başlat</span>
+      </button>
+    </section>
+
+    <section id="setupCard" class="card">
+      <div class="card-head">
+        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" /></svg></div>
+        <div class="grow"><h2>Kurulum</h2><p class="muted">Modeller bir kez indirilir, sonra internetsiz çalışır.</p></div>
+      </div>
+      <ul id="assets"></ul>
       <div class="progress"><div id="bar"></div></div>
-    </div>
-    <div id="setupLabel" class="muted small"></div>
-  </section>
+      <div class="setup-foot">
+        <span id="setupLabel" class="muted small"></span>
+        <button id="setup" class="btn accent">Eksik dosyaları indir</button>
+      </div>
+    </section>
 
-  <section>
-    <h2><label><input type="checkbox" id="listenEnabled" /> Duyduğumu çevir</label></h2>
-    <p class="muted small">Bilgisayarda çalan sesi (toplantı, video, yayın) dinler; ekranın altında altyazı gösterir.</p>
-    <div class="row"><span>Çeviri dili</span><select id="listenTarget"></select></div>
-  </section>
+    <section id="listenCard" class="card mode">
+      <div class="card-head">
+        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-1v-6h3M4 13v4a2 2 0 0 0 2 2h1v-6H4" /></svg></div>
+        <div class="grow">
+          <h2>Duyduğumu çevir</h2>
+          <p class="muted">Toplantı, video ya da yayın sesini ekranın altında altyazıya çevirir.</p>
+        </div>
+        <input type="checkbox" class="switch" id="listenEnabled" aria-label="Duyduğumu çevir" />
+      </div>
+      <div class="fields">
+        <label class="field"><span>Altyazı dili</span><select id="listenTarget"></select></label>
+      </div>
+    </section>
 
-  <section>
-    <h2><label><input type="checkbox" id="speakEnabled" /> Konuştuğumu sesli çevir</label></h2>
-    <p class="muted small">Mikrofonuna konuşursun; karşı taraf toplantıda çevrilmiş sesi duyar. Kulaklık kullan.
-      Toplantı uygulamasında mikrofon olarak <b>CABLE Output</b> seç.</p>
-    <div class="row"><span>Konuştuğum dil</span><select id="speakSource"></select></div>
-    <div class="row"><span>Karşı taraf duyacak</span><select id="speakTarget"></select></div>
-    <div class="row"><span>Mikrofonum</span><select id="micDevice"></select></div>
-    <div class="row"><span>Sesin gideceği cihaz</span><select id="outputDevice"></select></div>
-    <div class="row"><label><input type="checkbox" id="monitor" /> Çevrilmiş sesi ben de duyayım</label></div>
-    <div class="row"><label><input type="checkbox" id="showSubtitle" /> Konuştuklarımı altyazıda göster</label></div>
-    <div class="row"><button id="testVoice">Sesi dene</button><span id="testResult" class="muted small"></span></div>
-    <p class="muted small">Duraklat / devam: <b>Ctrl+Shift+M</b></p>
-  </section>
+    <section id="speakCard" class="card mode">
+      <div class="card-head">
+        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg></div>
+        <div class="grow">
+          <h2>Konuştuğumu sesli çevir</h2>
+          <p class="muted">Sen konuşursun, karşı taraf toplantıda çevrilmiş sesi duyar.</p>
+        </div>
+        <input type="checkbox" class="switch" id="speakEnabled" aria-label="Konuştuğumu sesli çevir" />
+      </div>
+      <div class="fields">
+        <div class="pair">
+          <label class="field"><span>Konuştuğum dil</span><select id="speakSource"></select></label>
+          <span class="arrow" aria-hidden="true">→</span>
+          <label class="field"><span>Karşı taraf duyacak</span><select id="speakTarget"></select></label>
+        </div>
+        <label class="field"><span>Mikrofonum</span><select id="micDevice"></select></label>
+        <label class="field"><span>Sesin gideceği cihaz</span><select id="outputDevice"></select></label>
+        <label class="check"><input type="checkbox" class="switch sm" id="monitor" /> Çevrilmiş sesi ben de duyayım</label>
+        <label class="check"><input type="checkbox" class="switch sm" id="showSubtitle" /> Konuştuklarımı altyazıda göster</label>
+        <div class="test-row"><button id="testVoice" class="btn">Sesi dene</button><span id="testResult" class="muted small"></span></div>
+        <div class="hint">
+          <b>Kulaklık kullan.</b> Toplantı uygulamasında mikrofon olarak <b>CABLE Output</b> seç.
+          Duraklat / devam: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>
+        </div>
+      </div>
+    </section>
 
-  <section>
-    <h2>Altyazı</h2>
-    <div class="row"><span>Yazı boyutu</span><input type="range" id="fontSize" min="16" max="48" /><span id="fontSizeVal"></span></div>
-    <div class="row"><span>Satır sayısı</span><select id="lines"><option>1</option><option>2</option><option>3</option></select></div>
-    <div class="row"><label><input type="checkbox" id="showOriginal" /> Orijinal metni de göster</label></div>
-  </section>
+    <section class="card">
+      <div class="card-head">
+        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M7 15h4M13 15h4M7 11h10" /></svg></div>
+        <div class="grow"><h2>Altyazı görünümü</h2></div>
+      </div>
+      <div class="fields">
+        <div class="field range"><span>Yazı boyutu</span><input type="range" id="fontSize" min="16" max="48" /><output id="fontSizeVal"></output></div>
+        <label class="field"><span>Ekranda kalan satır</span><select id="lines"><option>1</option><option>2</option><option>3</option></select></label>
+        <label class="check"><input type="checkbox" class="switch sm" id="showOriginal" /> Orijinal metni de göster</label>
+      </div>
+    </section>
 
-  <details>
-    <summary>Gelişmiş</summary>
-    <div class="row col"><span>Konuşma modeli adresi (ggml .bin)</span><input type="text" id="whisperUrl" /></div>
-    <div class="row col"><span>Çeviri modeli adresi (.gguf)</span><input type="text" id="llmUrl" /></div>
-    <div class="row"><span>Cümle sonu sessizliği (ms)</span><input type="number" id="silenceMs" min="200" max="2000" step="50" /></div>
-    <div class="row"><span>Ses eşiği</span><input type="number" id="threshold" min="0.001" max="0.1" step="0.001" /></div>
-    <p class="muted small">Ayar değişiklikleri (altyazı hariç) bir sonraki Başlat'ta geçerli olur.</p>
-  </details>
+    <details class="card">
+      <summary><span>Gelişmiş</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4 4 4-4" /></svg></summary>
+      <div class="fields">
+        <label class="field"><span>Konuşma modeli adresi (ggml .bin)</span><input type="text" id="whisperUrl" spellcheck="false" /></label>
+        <label class="field"><span>Çeviri modeli adresi (.gguf)</span><input type="text" id="llmUrl" spellcheck="false" /></label>
+        <div class="pair">
+          <label class="field"><span>Cümle sonu sessizliği (ms)</span><input type="number" id="silenceMs" min="200" max="2000" step="50" /></label>
+          <label class="field"><span>Ses eşiği</span><input type="number" id="threshold" min="0.001" max="0.1" step="0.001" /></label>
+        </div>
+        <p class="muted small">Altyazı dışındaki değişiklikler bir sonraki Başlat'ta geçerli olur.</p>
+      </div>
+    </details>
 
-  <section>
-    <h2>Günlük</h2>
-    <pre id="log"></pre>
-  </section>
+    <details class="card" id="logCard">
+      <summary><span>Günlük</span><button id="copyLog" class="btn ghost small" type="button">Kopyala</button><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4 4 4-4" /></svg></summary>
+      <pre id="log"></pre>
+    </details>
+  </main>
 
   <script type="module" src="control.js"></script>
 </body>

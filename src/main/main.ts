@@ -65,11 +65,17 @@ function preload(name: string): string {
 
 function createControl(): void {
   control = new BrowserWindow({
-    width: 560,
-    height: 820,
+    width: 500,
+    height: 860,
+    minWidth: 440,
+    minHeight: 520,
     title: 'Canlı Çeviri',
-    backgroundColor: '#0f1115',
+    backgroundColor: '#0b0d12',
     autoHideMenuBar: true,
+    // No Windows title bar: the page draws its own, Windows keeps the
+    // minimize / maximize / close buttons on top of it.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#0b0d12', symbolColor: '#8b93a3', height: 40 },
     webPreferences: { preload: preload('control'), contextIsolation: true, sandbox: true },
   });
   void control.loadFile(page('control'));
@@ -121,10 +127,9 @@ function createCapture(): void {
 }
 
 function setupPermissions(): void {
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(permission === 'media' || permission === 'speaker-selection');
-  });
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' || permission === 'speaker-selection');
+  const allowed = new Set(['media', 'speaker-selection', 'clipboard-sanitized-write']);
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
   // System audio: the capture page asks for a display stream; answer with the
   // primary screen plus Windows loopback audio (the video track is dropped).
   session.defaultSession.setDisplayMediaRequestHandler(
