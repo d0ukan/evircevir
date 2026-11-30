@@ -64,16 +64,33 @@ async function systemAudio(): Promise<MediaStream> {
 // Voicemod when its input is the cable): translating them makes an endless loop.
 const VIRTUAL_MIC = /voicemod|vb-audio|cable output|virtual/i;
 
-async function microphone(deviceId: string): Promise<MediaStream> {
-  const stream = await navigator.mediaDevices.getUserMedia({
+function openMic(deviceId: string | undefined): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({
     audio: {
-      deviceId: deviceId && deviceId !== 'default' ? { exact: deviceId } : undefined,
+      deviceId: deviceId ? { exact: deviceId } : undefined,
       echoCancellation: true,
       noiseSuppression: true,
       autoGainControl: true,
     },
   });
-  const label = stream.getAudioTracks()[0]?.label ?? '';
+}
+
+async function microphone(deviceId: string): Promise<MediaStream> {
+  const useDefault = !deviceId || deviceId === 'default';
+  let stream = await openMic(useDefault ? undefined : deviceId);
+  let label = stream.getAudioTracks()[0]?.label ?? '';
+  if (useDefault && VIRTUAL_MIC.test(label)) {
+    // Windows' default mic is a virtual one (e.g. Voicemod): use the first real mic instead.
+    const real = (await navigator.mediaDevices.enumerateDevices()).find(
+      (d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications' && !VIRTUAL_MIC.test(d.label),
+    );
+    if (real) {
+      for (const t of stream.getTracks()) t.stop();
+      stream = await openMic(real.deviceId);
+      label = stream.getAudioTracks()[0]?.label ?? '';
+      api.log(`Windows varsayılan mikrofonu sanal; bunun yerine "${label}" kullanılıyor`);
+    }
+  }
   if (VIRTUAL_MIC.test(label)) {
     for (const t of stream.getTracks()) t.stop();
     throw new Error(`mikrofon olarak sanal bir cihaz seçili (${label}). "Mikrofonum" ayarında gerçek mikrofonunu seç`);
@@ -128,11 +145,22 @@ async function outputId(fragment: string): Promise<string | null> {
 
 async function playOn(url: string, sinkId: string | null): Promise<void> {
   const audio = new Audio(url);
-  if (sinkId) await (audio as HTMLAudioElement & { setSinkId(id: string): Promise<void> }).setSinkId(sinkId);
+  try {
+    if (sinkId) await (audio as HTMLAudioElement & { setSinkId(id: string): Promise<void> }).setSinkId(sinkId);
+  } catch (err) {
+    api.log(`Ses cihazı seçilemedi: ${(err as Error).message}`);
+    return;
+  }
   await new Promise<void>((resolve) => {
     audio.onended = () => resolve();
-    audio.onerror = () => resolve();
-    audio.play().catch(() => resolve());
+    audio.onerror = () => {
+      api.log('Çevrilmiş ses çalınamadı (dosya okunamadı)');
+      resolve();
+    };
+    audio.play().catch((err: Error) => {
+      api.log(`Çevrilmiş ses çalınamadı: ${err.message}`);
+      resolve();
+    });
   });
 }
 

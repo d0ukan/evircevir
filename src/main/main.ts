@@ -19,6 +19,8 @@ const DATA_DIR =
 app.setPath('userData', DATA_DIR);
 app.setPath('sessionData', DATA_DIR);
 app.setPath('crashDumps', path.join(DATA_DIR, 'crashes'));
+// The hidden capture page plays the translated voice without any click on it.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 let settings: Settings;
 let control: BrowserWindow | null = null;
@@ -43,6 +45,11 @@ function debug(line: string): void {
 function log(line: string): void {
   const stamp = new Date().toLocaleTimeString('tr-TR');
   logLines.push(`${stamp}  ${line}`);
+  try {
+    fs.appendFileSync(path.join(DATA_DIR, 'app.log'), `${new Date().toISOString()}  ${line}\n`);
+  } catch {
+    /* log file is best effort */
+  }
   if (process.env.CC_AUTOSTART) debug(`[log] ${line}`);
   if (logLines.length > 200) logLines.shift();
   pushStatus();
@@ -296,6 +303,7 @@ function wireIpc(): void {
   });
   ipcMain.on('capture:log', (_e, line: string) => log(line));
   ipcMain.on('play:state', (_e, playing: boolean) => {
+    if (process.env.CC_AUTOSTART) debug(`[play] ${playing ? 'başladı' : 'bitti'}`);
     // When the voice is also played on your own speakers, the mic and the
     // system-audio capture would hear it and translate it again.
     const echo = playing && settings.speak.monitor;
@@ -367,6 +375,8 @@ if (!app.requestSingleInstanceLock()) {
     // CC_AUTOSTART=<seconds>: press Start by itself, print the log, quit after that many seconds.
     if (process.env.CC_AUTOSTART) {
       setTimeout(() => void runSetup().then(() => startEngine()), 2000);
+      // Exercise the voice path too: synthesize one line and play it like the pipeline would.
+      if (settings.speak.enabled) setTimeout(() => speak('This is a test of the translated voice.', settings.speak.target), 15000);
       setTimeout(() => app.quit(), Number(process.env.CC_AUTOSTART) * 1000);
     }
   });
