@@ -1,0 +1,168 @@
+interface Language { code: string; name: string }
+interface Meta { languages: Language[]; voiceLangs: string[] }
+interface Settings {
+  listen: { enabled: boolean; target: string };
+  speak: { enabled: boolean; source: string; target: string; micDeviceId: string; outputDevice: string; monitor: boolean; showSubtitle: boolean };
+  overlay: { fontSize: number; showOriginal: boolean; lines: number };
+  vad: { silenceMs: number; maxSegmentMs: number; threshold: number };
+  models: { whisperUrl: string; llmUrl: string };
+}
+interface Status {
+  engine: 'stopped' | 'starting' | 'running' | 'error';
+  message: string;
+  assets: { id: string; label: string; size: string; ready: boolean }[];
+  setup: { active: boolean; label: string; fraction: number; error: string | null };
+  log: string[];
+}
+interface Api {
+  meta(): Promise<Meta>;
+  getSettings(): Promise<Settings>;
+  setSettings(patch: unknown): Promise<Settings>;
+  getStatus(): Promise<Status>;
+  runSetup(): Promise<void>;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  devices(): Promise<{ inputs: { id: string; label: string }[]; outputs: { id: string; label: string }[] }>;
+  testVoice(): Promise<string>;
+  onStatus(fn: (s: Status) => void): void;
+}
+
+const api = (window as unknown as { api: Api }).api;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+let settings: Settings;
+let engine: Status['engine'] = 'stopped';
+
+function fill(select: HTMLSelectElement, items: { value: string; label: string }[], value: string): void {
+  select.replaceChildren(
+    ...items.map((i) => {
+      const o = document.createElement('option');
+      o.value = i.value;
+      o.textContent = i.label;
+      return o;
+    }),
+  );
+  if (!items.some((i) => i.value === value) && value) {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = `${value} (bulunamadı)`;
+    select.append(o);
+  }
+  select.value = value;
+}
+
+async function save(patch: unknown): Promise<void> {
+  settings = await api.setSettings(patch);
+}
+
+function bindCheck(id: string, get: () => boolean, patch: (v: boolean) => unknown): void {
+  const el = $<HTMLInputElement>(id);
+  el.checked = get();
+  el.onchange = () => void save(patch(el.checked));
+}
+
+function bindSelect(id: string, patch: (v: string) => unknown): void {
+  const el = $<HTMLSelectElement>(id);
+  el.onchange = () => void save(patch(el.value));
+}
+
+function bindInput(id: string, get: () => string | number, patch: (v: string) => unknown): void {
+  const el = $<HTMLInputElement>(id);
+  el.value = String(get());
+  el.onchange = () => void save(patch(el.value));
+}
+
+async function loadDevices(): Promise<void> {
+  const d = await api.devices();
+  fill($('micDevice'), [{ value: 'default', label: 'Windows varsayılanı' }, ...d.inputs.filter((i) => i.id !== 'default').map((i) => ({ value: i.id, label: i.label }))], settings.speak.micDeviceId);
+  const outs = d.outputs.filter((o) => o.id !== 'default').map((o) => ({ value: o.label, label: o.label }));
+  const current = outs.find((o) => o.label.toLowerCase().includes(settings.speak.outputDevice.toLowerCase()))?.value ?? settings.speak.outputDevice;
+  fill($('outputDevice'), outs, current);
+}
+
+function renderStatus(s: Status): void {
+  engine = s.engine;
+  $('message').textContent = s.message;
+  $('message').className = s.engine === 'error' ? 'bad' : s.engine === 'running' ? 'ok' : 'muted';
+  const toggle = $<HTMLButtonElement>('toggle');
+  toggle.textContent = s.engine === 'running' ? 'Durdur' : s.engine === 'starting' ? 'Başlatılıyor…' : 'Başlat';
+  toggle.disabled = s.engine === 'starting' || s.setup.active;
+  toggle.classList.toggle('running', s.engine === 'running');
+
+  $('assets').replaceChildren(
+    ...s.assets.map((a) => {
+      const li = document.createElement('li');
+      const mark = document.createElement('span');
+      mark.className = a.ready ? 'ok' : 'bad';
+      mark.textContent = a.ready ? '✓' : '✗';
+      const label = document.createElement('span');
+      label.textContent = a.label;
+      const size = document.createElement('span');
+      size.className = 'size';
+      size.textContent = a.size;
+      li.append(mark, label, size);
+      return li;
+    }),
+  );
+  const missing = s.assets.some((a) => !a.ready);
+  const setupBtn = $<HTMLButtonElement>('setup');
+  setupBtn.disabled = s.setup.active || !missing;
+  setupBtn.textContent = s.setup.active ? 'İndiriliyor…' : missing ? 'Eksik dosyaları indir' : 'Her şey hazır';
+  $('bar').style.width = `${Math.round((s.setup.active ? s.setup.fraction : missing ? 0 : 1) * 100)}%`;
+  $('setupLabel').textContent = s.setup.error ? `Hata: ${s.setup.error}` : s.setup.active ? `${s.setup.label} — %${Math.round(s.setup.fraction * 100)}` : '';
+  $('setupLabel').className = s.setup.error ? 'bad small' : 'muted small';
+
+  const log = $('log');
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.textContent = s.log.join('\n');
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+async function init(): Promise<void> {
+  const meta = await api.meta();
+  settings = await api.getSettings();
+  const all = meta.languages.map((l) => ({ value: l.code, label: l.name }));
+  const voiced = meta.languages.filter((l) => meta.voiceLangs.includes(l.code)).map((l) => ({ value: l.code, label: l.name }));
+
+  fill($('listenTarget'), all, settings.listen.target);
+  fill($('speakSource'), all, settings.speak.source);
+  fill($('speakTarget'), voiced, settings.speak.target);
+  bindCheck('listenEnabled', () => settings.listen.enabled, (v) => ({ listen: { enabled: v } }));
+  bindSelect('listenTarget', (v) => ({ listen: { target: v } }));
+  bindCheck('speakEnabled', () => settings.speak.enabled, (v) => ({ speak: { enabled: v } }));
+  bindSelect('speakSource', (v) => ({ speak: { source: v } }));
+  bindSelect('speakTarget', (v) => ({ speak: { target: v } }));
+  bindSelect('micDevice', (v) => ({ speak: { micDeviceId: v } }));
+  bindSelect('outputDevice', (v) => ({ speak: { outputDevice: v } }));
+  bindCheck('monitor', () => settings.speak.monitor, (v) => ({ speak: { monitor: v } }));
+  bindCheck('showSubtitle', () => settings.speak.showSubtitle, (v) => ({ speak: { showSubtitle: v } }));
+  bindCheck('showOriginal', () => settings.overlay.showOriginal, (v) => ({ overlay: { showOriginal: v } }));
+  bindInput('lines', () => settings.overlay.lines, (v) => ({ overlay: { lines: Number(v) } }));
+  bindInput('whisperUrl', () => settings.models.whisperUrl, (v) => ({ models: { whisperUrl: v.trim() } }));
+  bindInput('llmUrl', () => settings.models.llmUrl, (v) => ({ models: { llmUrl: v.trim() } }));
+  bindInput('silenceMs', () => settings.vad.silenceMs, (v) => ({ vad: { silenceMs: Number(v) } }));
+  bindInput('threshold', () => settings.vad.threshold, (v) => ({ vad: { threshold: Number(v) } }));
+
+  const font = $<HTMLInputElement>('fontSize');
+  font.value = String(settings.overlay.fontSize);
+  $('fontSizeVal').textContent = `${font.value}px`;
+  font.oninput = () => {
+    $('fontSizeVal').textContent = `${font.value}px`;
+    void save({ overlay: { fontSize: Number(font.value) } });
+  };
+
+  $('toggle').onclick = () => void (engine === 'running' ? api.stop() : api.start());
+  $('setup').onclick = () => void api.runSetup();
+  $('testVoice').onclick = async () => {
+    $('testResult').textContent = 'Hazırlanıyor…';
+    const r = await api.testVoice();
+    $('testResult').textContent = r === 'ok' ? 'Çalındı (hem kabloya hem hoparlöre)' : r;
+  };
+
+  api.onStatus(renderStatus);
+  renderStatus(await api.getStatus());
+  await loadDevices();
+}
+
+void init();
+export {};

@@ -1,0 +1,19 @@
+{
+  "name": "canli-ceviri",
+  "productName": "Canlı Çeviri",
+  "version": "0.1.0",
+  "description": "Windows için tamamen yerel, ücretsiz canlı çeviri: duyduğunu altyazıya, konuştuğunu sese çevirir.",
+  "main": "dist/main/main.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.renderer.json && tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "start": "npm run build && electron .",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "45.5.0",
+    "typescript": "^5.9.3"
+  }
+}

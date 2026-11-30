@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'" />
+  <link rel="stylesheet" href="control.css" />
+  <title>Canlı Çeviri</title>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Canlı Çeviri</h1>
+      <div id="message" class="muted">Yükleniyor…</div>
+    </div>
+    <button id="toggle" class="primary">Başlat</button>
+  </header>
+
+  <section>
+    <h2>Kurulum</h2>
+    <ul id="assets"></ul>
+    <div id="setupRow">
+      <button id="setup">Eksik dosyaları indir</button>
+      <div class="progress"><div id="bar"></div></div>
+    </div>
+    <div id="setupLabel" class="muted small"></div>
+  </section>
+
+  <section>
+    <h2><label><input type="checkbox" id="listenEnabled" /> Duyduğumu çevir</label></h2>
+    <p class="muted small">Bilgisayarda çalan sesi (toplantı, video, yayın) dinler; ekranın altında altyazı gösterir.</p>
+    <div class="row"><span>Çeviri dili</span><select id="listenTarget"></select></div>
+  </section>
+
+  <section>
+    <h2><label><input type="checkbox" id="speakEnabled" /> Konuştuğumu sesli çevir</label></h2>
+    <p class="muted small">Mikrofonuna konuşursun; karşı taraf toplantıda çevrilmiş sesi duyar. Kulaklık kullan.
+      Toplantı uygulamasında mikrofon olarak <b>CABLE Output</b> seç.</p>
+    <div class="row"><span>Konuştuğum dil</span><select id="speakSource"></select></div>
+    <div class="row"><span>Karşı taraf duyacak</span><select id="speakTarget"></select></div>
+    <div class="row"><span>Mikrofonum</span><select id="micDevice"></select></div>
+    <div class="row"><span>Sesin gideceği cihaz</span><select id="outputDevice"></select></div>
+    <div class="row"><label><input type="checkbox" id="monitor" /> Çevrilmiş sesi ben de duyayım</label></div>
+    <div class="row"><label><input type="checkbox" id="showSubtitle" /> Konuştuklarımı altyazıda göster</label></div>
+    <div class="row"><button id="testVoice">Sesi dene</button><span id="testResult" class="muted small"></span></div>
+    <p class="muted small">Duraklat / devam: <b>Ctrl+Shift+M</b></p>
+  </section>
+
+  <section>
+    <h2>Altyazı</h2>
+    <div class="row"><span>Yazı boyutu</span><input type="range" id="fontSize" min="16" max="48" /><span id="fontSizeVal"></span></div>
+    <div class="row"><span>Satır sayısı</span><select id="lines"><option>1</option><option>2</option><option>3</option></select></div>
+    <div class="row"><label><input type="checkbox" id="showOriginal" /> Orijinal metni de göster</label></div>
+  </section>
+
+  <details>
+    <summary>Gelişmiş</summary>
+    <div class="row col"><span>Konuşma modeli adresi (ggml .bin)</span><input type="text" id="whisperUrl" /></div>
+    <div class="row col"><span>Çeviri modeli adresi (.gguf)</span><input type="text" id="llmUrl" /></div>
+    <div class="row"><span>Cümle sonu sessizliği (ms)</span><input type="number" id="silenceMs" min="200" max="2000" step="50" /></div>
+    <div class="row"><span>Ses eşiği</span><input type="number" id="threshold" min="0.001" max="0.1" step="0.001" /></div>
+    <p class="muted small">Ayar değişiklikleri (altyazı hariç) bir sonraki Başlat'ta geçerli olur.</p>
+  </details>
+
+  <section>
+    <h2>Günlük</h2>
+    <pre id="log"></pre>
+  </section>
+
+  <script type="module" src="control.js"></script>
+</body>
+</html>

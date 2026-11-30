@@ -1,0 +1,31 @@
+:root { color-scheme: dark; --bg: #0f1115; --card: #181b22; --ink: #e9ecf2; --muted: #9aa1ae; --accent: #4fa3ff; --ok: #3fbf6f; --bad: #e0563b; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px "Segoe UI", system-ui, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+h1 { margin: 0; font-size: 20px; }
+h2 { margin: 0 0 6px; font-size: 15px; }
+section, details { background: var(--card); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+summary { cursor: pointer; font-weight: 600; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+p { margin: 4px 0 8px; }
+.row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.row > span:first-child { min-width: 150px; color: var(--muted); }
+.row.col { flex-direction: column; align-items: stretch; gap: 4px; }
+select, input[type=text], input[type=number] { background: #0f1115; color: var(--ink); border: 1px solid #2b303b; border-radius: 6px; padding: 5px 8px; font: inherit; }
+select { flex: 1; min-width: 0; }
+input[type=text] { width: 100%; }
+button { background: #262b36; color: var(--ink); border: 0; border-radius: 8px; padding: 7px 14px; font: inherit; cursor: pointer; }
+button:hover { background: #2f3542; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); color: #06121f; font-weight: 600; padding: 9px 22px; }
+button.primary.running { background: var(--bad); color: #fff; }
+ul { list-style: none; padding: 0; margin: 0 0 8px; }
+li { padding: 3px 0; display: flex; gap: 8px; }
+li .size { color: var(--muted); margin-left: auto; font-size: 12px; }
+.ok { color: var(--ok); }
+.bad { color: var(--bad); }
+#setupRow { display: flex; gap: 10px; align-items: center; }
+.progress { flex: 1; height: 8px; background: #0f1115; border-radius: 4px; overflow: hidden; }
+#bar { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+pre { margin: 0; max-height: 180px; overflow: auto; font-size: 11px; color: var(--muted); white-space: pre-wrap; }
