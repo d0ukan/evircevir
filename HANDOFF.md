@@ -12,6 +12,32 @@
 - Kullanıcı aksiyondan önce planı duymak istiyor ("işlemlere başlamadan önce anlat"). Büyük adımlardan önce kısa bir plan sunulmalı.
 - Donanım: **Windows + NVIDIA RTX 3090 (24 GB VRAM)**.
 
+## 1b. Kullanıcının hedefi (kendi sözleriyle)
+
+Kullanıcının bu oturumdaki mesajları, sırasıyla ve aynen:
+
+1. "şimdi bu repoyu incele mesela ben buna türkçe eklemek istiyorum : https://github.com/wquguru/cicada yapılabilir mi ?"
+2. "peki mesela biz sıfırdan bir proje yapabilir miyiz ? yine amacı bu proje ile aynı olucak. bildiğin canlı çeviri gibi düşün."
+3. "1. windows olarak başlarız ilk / 2. ücretsiz hatta api gerekmeden mesela bu repodaki gibi yapsak ? repo : https://github.com/lutfi0/MindScript / 3. sıfırdan yapabiliriz aslında ?"
+4. "1. rtx3090 / 2. genelde her dilden türkçe olsun. ek olarak mesela ben türkçe konuşurken de ingilizce veya başka bir dile çevirsin / 3. evet boş yeni bir repo olucak"
+5. (Kod yazılmaya başlanınca araya girdi) "hedefimi anladın mı ? şimdi biraz bana anlat bakalım ne olucak ? işlemlere ve aksiyona başlamadan önce"
+6. "A ve B dediğin nedir ?"
+7. "B yapıcaz"
+8. "şimdi komple bu sessionda olan biten herşeyi bir dosya olarak ver başka sessionda kaldığımız yerden devam edeceğim"
+9. "bütün herşey senin contextindekiler de dahil herşey mesela istediklerim hedeflerim amacım falan anlayacak mı ?"
+
+**Hedefin özü:** Cicada gibi bir canlı çeviri uygulaması, ama sıfırdan ve kullanıcının kendi projesi olarak. Hedefin parçaları:
+- Windows'ta çalışacak.
+- Hiçbir ücretli servise ya da API anahtarına bağlı olmayacak; tamamen kendi RTX 3090'ında çalışacak.
+- İki yönde çeviri yapacak:
+  - Toplantı, video ve yayında duyduğu her dili Türkçe altyazıya çevirecek.
+  - Kendisi Türkçe konuşunca, karşı taraf onu toplantıda İngilizce (ya da seçilen dilde) **sesli** duyacak. Yani bir simültane tercüman gibi çalışacak.
+
+**Çıkarımlar** [Muhtemel]:
+- Kullanıcı yazılım geliştirmede uzman değil gibi görünüyor ("A ve B nedir?" sorusu). Teknik terimleri sade Türkçeyle açıkla, kararları tablo ve örnekle sun.
+- Kendi kontrolünü istiyor. Büyük işe girişmeden önce "ne olacak" diye soruyor; büyük adımlardan önce kısa plan ver, onay al.
+- "Kendi projesi" olması önemli. Cicada'yı fork'lamak yerine sıfırdan yazmayı seçti.
+
 ## 2. Oturumun kısa tarihi
 
 1. Kullanıcı önce [wquguru/cicada](https://github.com/wquguru/cicada) reposuna Türkçe eklemeyi sordu. Cicada çok platformlu bir canlı çeviri uygulaması (Apache-2.0).
