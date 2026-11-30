@@ -60,8 +60,12 @@ async function systemAudio(): Promise<MediaStream> {
   }
 }
 
+// Virtual mics carry the app's own translated voice back in (VB-Cable, or
+// Voicemod when its input is the cable): translating them makes an endless loop.
+const VIRTUAL_MIC = /voicemod|vb-audio|cable output|virtual/i;
+
 async function microphone(deviceId: string): Promise<MediaStream> {
-  return navigator.mediaDevices.getUserMedia({
+  const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       deviceId: deviceId && deviceId !== 'default' ? { exact: deviceId } : undefined,
       echoCancellation: true,
@@ -69,6 +73,12 @@ async function microphone(deviceId: string): Promise<MediaStream> {
       autoGainControl: true,
     },
   });
+  const label = stream.getAudioTracks()[0]?.label ?? '';
+  if (VIRTUAL_MIC.test(label)) {
+    for (const t of stream.getTracks()) t.stop();
+    throw new Error(`mikrofon olarak sanal bir cihaz seçili (${label}). "Mikrofonum" ayarında gerçek mikrofonunu seç`);
+  }
+  return stream;
 }
 
 async function start(opts: { listen: boolean; speak: boolean; micDeviceId: string }): Promise<string> {
