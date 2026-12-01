@@ -1,5 +1,6 @@
-// Native engine processes. whisper-server and llama-server stay warm on local
-// ports; Piper runs as one long-lived process fed a line of text at a time.
+// Native engine processes. whisper-server, llama-server and the Python voice
+// server stay warm on local ports; Piper runs as one long-lived process fed a
+// line of text at a time.
 // Server lifecycle adapted from MindScript (MIT, Copyright (c) 2026 lutfi0).
 import { ChildProcess, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -35,9 +36,9 @@ class ServerProcess {
     return !!this.child;
   }
 
-  async start(exe: string, args: string[]): Promise<void> {
+  async start(exe: string, args: string[], env?: NodeJS.ProcessEnv): Promise<void> {
     this.stop();
-    const child = spawn(exe, args, { cwd: path.dirname(exe), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(exe, args, { cwd: path.dirname(exe), env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     background(child);
     this.child = child;
     this.logLines = [];
@@ -178,12 +179,15 @@ export class Piper {
 
   constructor(private readonly outDir: string) {}
 
-  private ensure(exe: string, voice: string): ChildProcess {
-    if (this.child && this.voice === voice) return this.child;
+  private ensure(exe: string, voice: string, speed: number): ChildProcess {
+    const key = `${voice}|${speed}`;
+    if (this.child && this.voice === key) return this.child;
     this.stop();
     fs.rmSync(this.outDir, { recursive: true, force: true });
     fs.mkdirSync(this.outDir, { recursive: true });
-    const child = spawn(exe, ['--model', voice, '--output_dir', this.outDir, '--sentence_silence', '0.1'], {
+    // Piper's length scale is the inverse of speed.
+    const scale = (1 / Math.min(1.5, Math.max(0.5, speed))).toFixed(2);
+    const child = spawn(exe, ['--model', voice, '--output_dir', this.outDir, '--sentence_silence', '0.1', '--length_scale', scale], {
       cwd: path.dirname(exe),
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -205,14 +209,14 @@ export class Piper {
       }
     });
     this.child = child;
-    this.voice = voice;
+    this.voice = key;
     return child;
   }
 
   /** Synthesizes one utterance; resolves to WAV bytes. Calls run one at a time. */
-  speak(exe: string, voice: string, text: string): Promise<Uint8Array> {
+  speak(exe: string, voice: string, text: string, speed = 1): Promise<Uint8Array> {
     const run = async (): Promise<Uint8Array> => {
-      const child = this.ensure(exe, voice);
+      const child = this.ensure(exe, voice, speed);
       const file = await new Promise<string | null>((resolve) => {
         const timer = setTimeout(() => {
           const i = this.waiting.indexOf(done);
@@ -250,5 +254,78 @@ export class Piper {
         /* gone */
       }
     }
+  }
+}
+
+export interface VoiceRequest {
+  engine: 'kokoro' | 'clone';
+  text: string;
+  lang: string;
+  voice: string;
+  speed: number;
+  /** clone: the WAV sample of the voice to speak in */
+  ref: string;
+}
+
+/** Local Python server (tts/server.py) for the natural and the cloned voices. */
+export class VoiceServer {
+  // The first start of the clone engine moves ~3 GB of weights onto the GPU.
+  private readonly proc = new ServerProcess('ses sunucusu', 17997, 300_000);
+  private key = '';
+  private starting: Promise<void> | null = null;
+  private chain: Promise<unknown> = Promise.resolve();
+
+  get running(): boolean {
+    return this.proc.running;
+  }
+
+  /** Starts the server with `preload` warmed up; no-op when already running that way. */
+  async ensure(
+    python: string,
+    script: string,
+    kokoro: { model: string; voices: string },
+    preload: string,
+    ref: string,
+    env: NodeJS.ProcessEnv,
+  ): Promise<void> {
+    const key = `${python}|${preload}`;
+    // A start already under way (or done) for the same setup: wait for that one.
+    if (this.proc.running && this.key === key && this.starting) return this.starting;
+    this.key = key;
+    const starting = this.proc.start(
+      python,
+      [script, '--port', String(this.proc.port), '--kokoro-model', kokoro.model, '--kokoro-voices', kokoro.voices, '--preload', preload, '--ref', ref],
+      env,
+    );
+    this.starting = starting;
+    try {
+      await starting;
+    } catch (err) {
+      if (this.starting === starting) this.starting = null;
+      throw err;
+    }
+  }
+
+  /** One utterance as WAV bytes; calls run in order. */
+  speak(req: VoiceRequest): Promise<Uint8Array> {
+    const run = async (): Promise<Uint8Array> => {
+      const res = await fetch(`${this.proc.url}/tts`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(req),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) throw new Error(`ses sunucusu: ${(await res.text()).slice(0, 200)}`);
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    const next = this.chain.then(run, run);
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
+
+  stop(): void {
+    this.key = '';
+    this.starting = null;
+    this.proc.stop();
   }
 }

@@ -2,12 +2,15 @@
 // into userData once. Download/unzip helpers adapted from MindScript (MIT,
 // Copyright (c) 2026 lutfi0, https://github.com/lutfi0/MindScript).
 import { app } from 'electron';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   fileNameFromUrl,
+  KOKORO_MODEL_URL,
+  KOKORO_VOICES_URL,
   LLAMA_ZIP,
+  ttsEngineFor,
   PIPER_ZIP,
   voiceFor,
   voiceUrls,
@@ -29,7 +32,53 @@ export const paths = {
   models: () => root('models'),
   voices: () => root('voices'),
   tts: () => root('tts-out'),
+  py: () => root('engines', 'tts-py'),
+  kokoro: () => root('models', 'kokoro'),
+  hf: () => root('models', 'hf'),
+  tmp: () => root('tmp'),
+  myVoice: () => root('voices', 'my-voice.wav'),
 };
+
+/** tts/server.py, outside app.asar so Python can read it. */
+export function ttsScript(): string {
+  return path.join(app.getAppPath().replace(/app\.asar$/, 'app.asar.unpacked'), 'tts', 'server.py');
+}
+
+export function pythonExe(): string {
+  return path.join(paths.py(), 'Scripts', 'python.exe');
+}
+
+export const kokoroFiles = () => ({
+  model: path.join(paths.kokoro(), fileNameFromUrl(KOKORO_MODEL_URL)),
+  voices: path.join(paths.kokoro(), fileNameFromUrl(KOKORO_VOICES_URL)),
+});
+
+/** Keeps pip's downloads, temp files and Hugging Face caches on the data drive. */
+export function pyEnv(): NodeJS.ProcessEnv {
+  fs.mkdirSync(paths.tmp(), { recursive: true });
+  return {
+    ...process.env,
+    TMP: paths.tmp(),
+    TEMP: paths.tmp(),
+    PIP_CACHE_DIR: root('cache', 'pip'),
+    HF_HOME: paths.hf(),
+    TORCH_HOME: root('cache', 'torch'),
+    PYTHONUTF8: '1',
+    PYTHONIOENCODING: 'utf-8',
+    PIP_DISABLE_PIP_VERSION_CHECK: '1',
+  };
+}
+
+const marker = (name: string) => path.join(paths.py(), `.${name}-ok`);
+const cloneMarker = (variant: string) => path.join(paths.hf(), `.chatterbox-${variant}-ok`);
+const cloneVariant = (lang: string) => (lang === 'en' ? 'en' : 'multi');
+
+/** The natural-voice engine the current settings need, if any. */
+function naturalEngine(s: Settings): 'kokoro' | 'clone' | null {
+  if (!s.speak.enabled) return null;
+  const e = ttsEngineFor(s.speak.engine, s.speak.target);
+  return e === 'piper' ? null : e;
+}
 
 export function whisperExe(): string | null {
   const exe = path.join(paths.whisperDir(), 'whisper-server.exe');
@@ -87,9 +136,22 @@ export function assetStates(s: Settings): AssetState[] {
     { id: 'whisperModel', label: `Konuşma modeli (${fileNameFromUrl(s.models.whisperUrl)})`, size: '~1,6 GB', ready: hasFile(whisperModelPath(s), 50 * 1024 * 1024) },
     { id: 'llmModel', label: `Çeviri modeli (${fileNameFromUrl(s.models.llmUrl)})`, size: '~7 GB', ready: hasFile(llmModelPath(s), 100 * 1024 * 1024) },
   ];
-  if (s.speak.enabled) {
+  if (s.speak.enabled && ttsEngineFor(s.speak.engine, s.speak.target) === 'piper') {
     list.push({ id: 'piperEngine', label: 'Seslendirme motoru (Piper)', size: '~22 MB', ready: !!piperExe() });
     list.push({ id: 'voice', label: `Ses (${voiceFor(s.speak.target)?.name ?? 'bu dil için ses yok'})`, size: '~60 MB', ready: voiceReady(s.speak.target) });
+  }
+  const natural = naturalEngine(s);
+  if (natural) {
+    list.push({ id: 'ttsRuntime', label: 'Doğal ses altyapısı (Python ortamı)', size: '~150 MB', ready: fs.existsSync(marker('base')) });
+  }
+  if (natural === 'kokoro') {
+    const k = kokoroFiles();
+    list.push({ id: 'kokoroModel', label: 'Doğal ses modeli (Kokoro)', size: '~340 MB', ready: hasFile(k.model, 50 * 1024 * 1024) && hasFile(k.voices) });
+  }
+  if (natural === 'clone') {
+    list.push({ id: 'cloneRuntime', label: 'Ses klonlama altyapısı (PyTorch + CUDA)', size: '~3,5 GB', ready: fs.existsSync(marker('clone')) });
+    const v = cloneVariant(s.speak.target);
+    list.push({ id: 'cloneModel', label: `Ses klonlama modeli (Chatterbox${v === 'en' ? '' : ' çok dilli'})`, size: '~3 GB', ready: fs.existsSync(cloneMarker(v)) });
   }
   return list;
 }
@@ -173,6 +235,126 @@ function moveAll(fromDir: string, toDir: string, keep: (name: string) => boolean
   }
 }
 
+/** Runs a command; rejects with the tail of its output when it fails. */
+function run(exe: string, args: string[], onLine: (line: string) => void = () => undefined): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(exe, args, { env: pyEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const tail: string[] = [];
+    const take = (buf: Buffer) => {
+      for (const line of buf.toString('utf8').split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        tail.push(line);
+        if (tail.length > 30) tail.shift();
+        onLine(line);
+      }
+    };
+    child.stdout?.on('data', take);
+    child.stderr?.on('data', take);
+    child.on('error', reject);
+    child.on('exit', (code) =>
+      code === 0 ? resolve(tail.join('\n')) : reject(new Error(`${path.basename(exe)} çıkış kodu ${code}: ${tail.slice(-4).join(' | ')}`)),
+    );
+  });
+}
+
+/** A Python 3.10–3.12 to build the voice environment from. */
+function findPython(): { exe: string; args: string[] } | null {
+  const candidates: Array<{ exe: string; args: string[] }> = [
+    { exe: 'py', args: ['-3.11'] },
+    { exe: 'py', args: ['-3.12'] },
+    { exe: 'py', args: ['-3.10'] },
+    { exe: 'python', args: [] },
+  ];
+  for (const c of candidates) {
+    const r = spawnSync(c.exe, [...c.args, '-c', 'import sys;print(sys.version_info[0]*100+sys.version_info[1])'], { windowsHide: true, encoding: 'utf8' });
+    const v = Number((r.stdout ?? '').trim());
+    if (r.status === 0 && v >= 310 && v <= 312) return c;
+  }
+  return null;
+}
+
+function pip(args: string[], onLine?: (line: string) => void): Promise<string> {
+  return run(pythonExe(), ['-m', 'pip', 'install', '--progress-bar', 'off', ...args], onLine);
+}
+
+/** Moves the progress bar along as pip reports each package it fetches. */
+function pipProgress(p: (f: number) => void, expected: number, from = 0, to = 1): (line: string) => void {
+  let seen = 0;
+  return (line) => {
+    if (/^(Collecting|Downloading|Installing)/.test(line.trim())) {
+      seen++;
+      p(from + (to - from) * Math.min(0.98, seen / expected));
+    }
+  };
+}
+
+function naturalSteps(s: Settings, done: Set<string>): Step[] {
+  const steps: Step[] = [];
+  const natural = naturalEngine(s);
+  if (natural && !done.has('ttsRuntime')) {
+    steps.push({
+      label: 'Doğal ses altyapısı kuruluyor',
+      run: async (p) => {
+        if (!fs.existsSync(pythonExe())) {
+          const py = findPython();
+          if (!py) throw new Error("Python 3.10–3.12 bulunamadı. python.org'dan Python 3.11 kurup tekrar dene");
+          await run(py.exe, [...py.args, '-m', 'venv', paths.py()]);
+        }
+        p(0.1);
+        await pip(['--upgrade', 'pip'], pipProgress(p, 3, 0.1, 0.2));
+        // kokoro-onnx 0.4.9 reads the v1.0 voices; it pins numpy 2 only on
+        // paper, and Chatterbox needs numpy 1, so its dependencies are listed here.
+        await pip(['--no-deps', 'kokoro-onnx==0.4.9'], pipProgress(p, 2, 0.2, 0.3));
+        await pip(['phonemizer-fork>=3.3.2', 'espeakng-loader', 'colorlog', 'onnxruntime', 'soundfile', 'numpy<2'], pipProgress(p, 25, 0.3, 1));
+        fs.writeFileSync(marker('base'), new Date().toISOString());
+      },
+    });
+  }
+  if (natural === 'kokoro' && !done.has('kokoroModel')) {
+    const k = kokoroFiles();
+    steps.push({
+      label: 'Doğal ses modeli indiriliyor (Kokoro)',
+      run: async (p) => {
+        await downloadFile(KOKORO_VOICES_URL, k.voices, (f) => p(f * 0.08));
+        await downloadFile(KOKORO_MODEL_URL, k.model, (f) => p(0.08 + f * 0.92));
+      },
+    });
+  }
+  if (natural === 'clone' && !done.has('cloneRuntime')) {
+    steps.push({
+      label: 'Ses klonlama altyapısı kuruluyor (büyük, birkaç dakika)',
+      run: async (p) => {
+        await pip(['chatterbox-tts==0.1.7', 'numpy<2'], pipProgress(p, 120, 0, 0.6));
+        // PyPI only has the CPU build of PyTorch for Windows; swap in the CUDA
+        // one at the exact versions chatterbox pinned.
+        const out = await run(pythonExe(), ['-c', 'import torch,torchaudio;print(torch.__version__.split("+")[0], torchaudio.__version__.split("+")[0], torch.cuda.is_available())']);
+        const [torch, torchaudio, cuda] = (out.split('\n').pop() ?? '').trim().split(/\s+/);
+        if (cuda !== 'True') {
+          await pip(
+            [`torch==${torch}`, `torchaudio==${torchaudio}`, '--index-url', 'https://download.pytorch.org/whl/cu126', '--force-reinstall', '--no-deps'],
+            pipProgress(p, 4, 0.6, 1),
+          );
+        }
+        fs.writeFileSync(marker('clone'), new Date().toISOString());
+      },
+    });
+  }
+  if (natural === 'clone' && !done.has('cloneModel')) {
+    const v = cloneVariant(s.speak.target);
+    steps.push({
+      label: 'Ses klonlama modeli indiriliyor (Chatterbox)',
+      run: async (p) => {
+        p(0.05);
+        let lines = 0;
+        await run(pythonExe(), [ttsScript(), '--download', `clone-${v}`], () => p(Math.min(0.95, 0.05 + ++lines * 0.02)));
+        fs.mkdirSync(paths.hf(), { recursive: true });
+        fs.writeFileSync(cloneMarker(v), new Date().toISOString());
+      },
+    });
+  }
+  return steps;
+}
+
 export interface Step {
   label: string;
   run: (onProgress: (f: number) => void) => Promise<void>;
@@ -223,13 +405,14 @@ export function missingSteps(s: Settings): Step[] {
   if (!done.has('llmModel')) {
     steps.push({ label: 'Çeviri modeli indiriliyor (büyük dosya)', run: (p) => downloadFile(s.models.llmUrl, llmModelPath(s), p) });
   }
-  if (s.speak.enabled && !done.has('piperEngine')) {
+  const usesPiper = s.speak.enabled && ttsEngineFor(s.speak.engine, s.speak.target) === 'piper';
+  if (usesPiper && !done.has('piperEngine')) {
     steps.push({
       label: 'Seslendirme motoru indiriliyor',
       run: (p) => installZip(PIPER_ZIP, paths.piperDir(), p, (x, staged) => moveAll(x, staged)),
     });
   }
-  if (s.speak.enabled && !done.has('voice')) {
+  if (usesPiper && !done.has('voice')) {
     const voice = voiceFor(s.speak.target);
     const dest = voicePath(s.speak.target);
     if (voice && dest) {
@@ -243,5 +426,5 @@ export function missingSteps(s: Settings): Step[] {
       });
     }
   }
-  return steps;
+  return [...steps, ...naturalSteps(s, done)];
 }

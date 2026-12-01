@@ -14,6 +14,11 @@ export interface Settings {
     /** also play the voice on your own speakers/headphones */
     monitor: boolean;
     showSubtitle: boolean;
+    /** piper: fast, robotic · kokoro: natural preset voice · clone: your own voice */
+    engine: 'piper' | 'kokoro' | 'clone';
+    kokoroVoice: string;
+    /** 0.7 – 1.4 */
+    speed: number;
   };
   overlay: { fontSize: number; showOriginal: boolean; lines: number };
   vad: { silenceMs: number; maxSegmentMs: number; threshold: number };
@@ -29,7 +34,17 @@ export interface SubtitleLine {
   final: boolean;
 }
 
-export type AssetId = 'whisperEngine' | 'llamaEngine' | 'piperEngine' | 'whisperModel' | 'llmModel' | 'voice';
+export type AssetId =
+  | 'whisperEngine'
+  | 'llamaEngine'
+  | 'piperEngine'
+  | 'whisperModel'
+  | 'llmModel'
+  | 'voice'
+  | 'ttsRuntime'
+  | 'kokoroModel'
+  | 'cloneRuntime'
+  | 'cloneModel';
 
 export interface AssetState {
   id: AssetId;

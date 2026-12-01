@@ -72,6 +72,25 @@
           <span class="arrow" aria-hidden="true">→</span>
           <label class="field"><span>Karşı taraf duyacak</span><select id="speakTarget"></select></label>
         </div>
+        <label class="field"><span>Ses</span>
+          <select id="ttsEngine">
+            <option value="kokoro">Doğal ses (Kokoro) — önerilen</option>
+            <option value="clone">Benim sesim (ses klonlama)</option>
+            <option value="piper">Basit ses (Piper) — en hafif</option>
+          </select>
+        </label>
+        <label class="field" id="kokoroRow"><span>Ses karakteri</span><select id="kokoroVoice"></select></label>
+        <div id="cloneRow" class="clone-box">
+          <p class="muted small">Sessiz bir yerde, mikrofona yakın, normal sesinle aşağıdakini oku. Kayıt 12 saniye sürer.</p>
+          <blockquote>Merhaba, bu benim sesim. Toplantılarda karşı taraf beni kendi dilinde, yine bu sesle duyacak. Sakin ve doğal konuşuyorum, acele etmeden, her zamanki gibi.</blockquote>
+          <div class="test-row">
+            <button id="recordVoice" class="btn">Sesimi kaydet</button>
+            <button id="playMyVoice" class="btn ghost" type="button">Dinle</button>
+            <span id="voiceState" class="muted small"></span>
+          </div>
+        </div>
+        <div class="field range"><span>Konuşma hızı</span><input type="range" id="speed" min="0.7" max="1.4" step="0.05" /><output id="speedVal"></output></div>
+        <p id="engineNote" class="muted small" hidden></p>
         <label class="field"><span>Mikrofonum</span><select id="micDevice"></select></label>
         <label class="field"><span>Sesin gideceği cihaz</span><select id="outputDevice"></select></label>
         <label class="check"><input type="checkbox" class="switch sm" id="monitor" /> Çevrilmiş sesi ben de duyayım</label>
@@ -80,6 +99,7 @@
         <div class="hint">
           <b>Kulaklık kullan.</b> Toplantı uygulamasında mikrofon olarak <b>CABLE Output</b> seç.
           Duraklat / devam: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>
+          <br />Ses tonuna efekt (kalınlık, robot vb.) istersen çıkışı Voicemod'a ver, efekti orada seç.
         </div>
       </div>
     </section>

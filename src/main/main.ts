@@ -1,12 +1,27 @@
 import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, session } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { VOICES, voiceFor } from '../core/catalog';
+import { encodeWav16 } from '../core/audio';
+import { CLONE_LANGS, KOKORO_LANGS, KOKORO_VOICES, kokoroVoiceFor, ttsEngineFor, VOICES } from '../core/catalog';
 import { LANGUAGES } from '../core/languages';
 import { AppStatus, DeviceInfo, EngineState, PcmChunk, PlayRequest, Settings, SetupProgress, StreamId, SubtitleLine } from '../shared/types';
-import { assetStates, llamaExe, llmModelPath, missingSteps, paths, piperExe, voicePath, whisperExe, whisperModelPath } from './assets';
+import {
+  assetStates,
+  kokoroFiles,
+  llamaExe,
+  llmModelPath,
+  missingSteps,
+  paths,
+  piperExe,
+  pyEnv,
+  pythonExe,
+  ttsScript,
+  voicePath,
+  whisperExe,
+  whisperModelPath,
+} from './assets';
 import { Pipeline } from './pipeline';
-import { Llama, Piper, Whisper } from './servers';
+import { Llama, Piper, VoiceServer, Whisper } from './servers';
 import { loadSettings, saveSettings } from './settings';
 
 const MUTE_SHORTCUT = 'CommandOrControl+Shift+M';
@@ -34,6 +49,7 @@ let speakPaused = false;
 
 const whisper = new Whisper();
 const llama = new Llama();
+const voiceServer = new VoiceServer();
 let piper: Piper;
 let pipeline: Pipeline;
 
@@ -199,8 +215,13 @@ async function startEngine(): Promise<void> {
     setEngine('error', 'Önce eksik dosyaları indir');
     return;
   }
-  if (settings.speak.enabled && !voiceFor(settings.speak.target)) {
-    setEngine('error', 'Seçtiğin hedef dil için ses yok; başka bir dil seç');
+  const ttsEngine = ttsEngineFor(settings.speak.engine, settings.speak.target);
+  if (settings.speak.enabled && ttsEngine === 'piper' && !voicePath(settings.speak.target)) {
+    setEngine('error', 'Seçtiğin hedef dil için ses yok; başka bir dil ya da ses motoru seç');
+    return;
+  }
+  if (settings.speak.enabled && ttsEngine === 'clone' && !fs.existsSync(paths.myVoice())) {
+    setEngine('error', 'Kendi sesin için önce "Sesimi kaydet" ile ses örneği kaydet');
     return;
   }
   try {
@@ -208,6 +229,7 @@ async function startEngine(): Promise<void> {
     await Promise.all([
       whisper.start(whisperExe()!, whisperModelPath(settings)),
       llama.start(llamaExe()!, llmModelPath(settings)),
+      settings.speak.enabled ? ensureVoiceServer(settings.speak.target) : undefined,
     ]);
     overlay?.showInactive();
     sendOverlayConfig();
@@ -232,18 +254,49 @@ async function stopEngine(): Promise<void> {
   }
   pipeline.stop();
   piper.stop();
+  voiceServer.stop();
   overlay?.webContents.send('clear');
   overlay?.hide();
   setEngine('stopped', 'Durduruldu');
 }
 
+/** The voice server's warm-up for `lang`, or null when Piper speaks it. */
+function preloadFor(lang: string): string | null {
+  const e = ttsEngineFor(settings.speak.engine, lang);
+  if (e === 'kokoro') return 'kokoro';
+  if (e === 'clone') return lang === 'en' ? 'clone-en' : 'clone-multi';
+  return null;
+}
+
+async function ensureVoiceServer(lang: string): Promise<void> {
+  const preload = preloadFor(lang);
+  if (!preload) return;
+  if (!voiceServer.running) log(preload === 'kokoro' ? 'Doğal ses yükleniyor' : 'Ses klonlama modeli ekran kartına yükleniyor');
+  await voiceServer.ensure(pythonExe(), ttsScript(), kokoroFiles(), preload, paths.myVoice(), pyEnv());
+}
+
+/** One utterance in the chosen voice engine, as WAV bytes. */
+async function synth(text: string, lang: string): Promise<Uint8Array> {
+  const e = ttsEngineFor(settings.speak.engine, lang);
+  const speed = settings.speak.speed;
+  if (e === 'piper') {
+    const exe = piperExe();
+    const voice = voicePath(lang);
+    if (!exe || !voice) throw new Error('Önce seslendirme dosyalarını indir');
+    return piper.speak(exe, voice, text, speed);
+  }
+  if (e === 'clone' && !fs.existsSync(paths.myVoice())) throw new Error('Önce "Sesimi kaydet" ile ses örneği kaydet');
+  await ensureVoiceServer(lang);
+  const voice = kokoroVoiceFor(lang, settings.speak.kokoroVoice) ?? '';
+  return voiceServer.speak({ engine: e, text, lang, voice, speed, ref: paths.myVoice() });
+}
+
 function speak(text: string, lang: string): void {
-  const exe = piperExe();
-  const voice = voicePath(lang);
-  if (!exe || !voice || speakPaused) return;
-  piper
-    .speak(exe, voice, text)
+  if (speakPaused) return;
+  const started = Date.now();
+  synth(text, lang)
     .then((wav) => {
+      if (process.env.CC_AUTOSTART) debug(`[tts] ${settings.speak.engine} ${Date.now() - started} ms: ${text}`);
       const req: PlayRequest = { wav, outputDevice: settings.speak.outputDevice, monitor: settings.speak.monitor };
       capture?.webContents.send('play', req);
     })
@@ -252,7 +305,12 @@ function speak(text: string, lang: string): void {
 
 function wireIpc(): void {
   ipcMain.handle('settings:get', () => settings);
-  ipcMain.handle('meta:get', () => ({ languages: LANGUAGES, voiceLangs: VOICES.map((v) => v.lang), shortcut: 'Ctrl+Shift+M' }));
+  ipcMain.handle('meta:get', () => ({
+    languages: LANGUAGES,
+    voiceLangs: { piper: VOICES.map((v) => v.lang), kokoro: KOKORO_LANGS, clone: CLONE_LANGS },
+    kokoroVoices: KOKORO_VOICES,
+    shortcut: 'Ctrl+Shift+M',
+  }));
   ipcMain.handle('settings:set', (_e, patch: unknown) => {
     settings = saveSettings(settings, patch);
     sendOverlayConfig();
@@ -271,21 +329,53 @@ function wireIpc(): void {
     }
   });
   ipcMain.handle('speak:test', async () => {
-    const exe = piperExe();
-    const voice = voicePath(settings.speak.target);
-    if (!exe || !voice) return 'Önce seslendirme dosyalarını indir';
     try {
       const sample: Record<string, string> = {
         en: 'Hello, this is a test of the translated voice.',
         tr: 'Merhaba, bu çevrilmiş sesin bir denemesidir.',
         de: 'Hallo, das ist ein Test der übersetzten Stimme.',
       };
-      const wav = await piper.speak(exe, voice, sample[settings.speak.target] ?? sample.en);
+      const wav = await synth(sample[settings.speak.target] ?? sample.en, settings.speak.target);
       capture?.webContents.send('play', { wav, outputDevice: settings.speak.outputDevice, monitor: true } satisfies PlayRequest);
       return 'ok';
     } catch (err) {
       return (err as Error).message;
     }
+  });
+
+  let pendingSample: ((s: { rate: number; data: Float32Array }) => void) | null = null;
+  ipcMain.on('voice:sample', (_e, s: { rate: number; data: Float32Array }) => {
+    pendingSample?.(s);
+    pendingSample = null;
+  });
+  ipcMain.handle('voice:record', async (_e, seconds: number) => {
+    const got = new Promise<{ rate: number; data: Float32Array }>((resolve) => (pendingSample = resolve));
+    const opts = { micDeviceId: settings.speak.micDeviceId, seconds: Math.min(30, Math.max(6, Number(seconds) || 12)) };
+    const r = (await capture!.webContents.executeJavaScript(`window.__capture.record(${JSON.stringify(opts)})`, true)) as string;
+    if (r !== 'ok') return r;
+    const s = await got;
+    let peak = 0;
+    for (const v of s.data) peak = Math.max(peak, Math.abs(v));
+    if (peak < 0.02) return 'Ses neredeyse hiç gelmedi; doğru mikrofon seçili mi?';
+    // Bring quiet recordings up to a steady level (at most 10x).
+    const gain = Math.min(10, 0.9 / peak);
+    const data = s.data.map((v) => v * gain);
+    fs.mkdirSync(path.dirname(paths.myVoice()), { recursive: true });
+    fs.writeFileSync(paths.myVoice(), encodeWav16(data, s.rate));
+    log(`Ses örneğin kaydedildi (${(data.length / s.rate).toFixed(1)} sn)`);
+    return 'ok';
+  });
+  ipcMain.handle('voice:info', () => {
+    const f = paths.myVoice();
+    if (!fs.existsSync(f)) return { exists: false, seconds: 0 };
+    const buf = fs.readFileSync(f);
+    return { exists: true, seconds: Math.round((buf.length - 44) / 2 / buf.readUInt32LE(24)) };
+  });
+  ipcMain.handle('voice:play', () => {
+    const f = paths.myVoice();
+    if (!fs.existsSync(f)) return;
+    // Only on your own speakers: an empty device name never matches the cable.
+    capture?.webContents.send('play', { wav: new Uint8Array(fs.readFileSync(f)), outputDevice: '', monitor: true } satisfies PlayRequest);
   });
 
   let peak = 0;
@@ -386,5 +476,6 @@ if (!app.requestSingleInstanceLock()) {
     whisper.stop();
     llama.stop();
     piper?.stop();
+    voiceServer.stop();
   });
 }

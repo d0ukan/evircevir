@@ -1,8 +1,13 @@
 interface Language { code: string; name: string }
-interface Meta { languages: Language[]; voiceLangs: string[] }
+type TtsEngine = 'piper' | 'kokoro' | 'clone';
+interface Meta {
+  languages: Language[];
+  voiceLangs: Record<TtsEngine, string[]>;
+  kokoroVoices: { id: string; lang: string; label: string }[];
+}
 interface Settings {
   listen: { enabled: boolean; target: string };
-  speak: { enabled: boolean; source: string; target: string; micDeviceId: string; outputDevice: string; monitor: boolean; showSubtitle: boolean };
+  speak: { enabled: boolean; source: string; target: string; micDeviceId: string; outputDevice: string; monitor: boolean; showSubtitle: boolean; engine: TtsEngine; kokoroVoice: string; speed: number };
   overlay: { fontSize: number; showOriginal: boolean; lines: number };
   vad: { silenceMs: number; maxSegmentMs: number; threshold: number };
   models: { whisperUrl: string; llmUrl: string };
@@ -24,6 +29,9 @@ interface Api {
   stop(): Promise<void>;
   devices(): Promise<{ inputs: { id: string; label: string }[]; outputs: { id: string; label: string }[] }>;
   testVoice(): Promise<string>;
+  recordVoice(seconds: number): Promise<string>;
+  voiceInfo(): Promise<{ exists: boolean; seconds: number }>;
+  playMyVoice(): Promise<void>;
   onStatus(fn: (s: Status) => void): void;
 }
 
@@ -31,7 +39,9 @@ const api = (window as unknown as { api: Api }).api;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let settings: Settings;
+let meta: Meta;
 let engine: Status['engine'] = 'stopped';
+const RECORD_SECONDS = 12;
 
 function fill(select: HTMLSelectElement, items: { value: string; label: string }[], value: string): void {
   select.replaceChildren(
@@ -76,6 +86,30 @@ function bindInput(id: string, get: () => string | number, patch: (v: string) =>
   const el = $<HTMLInputElement>(id);
   el.value = String(get());
   el.onchange = () => void save(patch(el.value));
+}
+
+/** Shows the controls of the chosen voice engine and the voices for the target language. */
+function syncVoice(): void {
+  const e = settings.speak.engine;
+  const target = settings.speak.target;
+  $<HTMLSelectElement>('ttsEngine').value = e;
+  const voices = meta.kokoroVoices.filter((v) => v.lang === target);
+  $('kokoroRow').hidden = e !== 'kokoro' || voices.length === 0;
+  if (voices.length > 0) {
+    const current = voices.some((v) => v.id === settings.speak.kokoroVoice) ? settings.speak.kokoroVoice : voices[0].id;
+    fill($('kokoroVoice'), voices.map((v) => ({ value: v.id, label: v.label })), current);
+  }
+  $('cloneRow').hidden = e !== 'clone';
+  const supported = meta.voiceLangs[e].includes(target);
+  const note = $('engineNote');
+  note.hidden = supported || e === 'piper';
+  note.textContent = supported ? '' : 'Bu ses motoru seçtiğin hedef dili konuşamıyor; bu dilde basit ses (Piper) kullanılacak.';
+}
+
+async function showVoiceInfo(): Promise<void> {
+  const info = await api.voiceInfo();
+  $('voiceState').textContent = info.exists ? `Kayıt hazır (${info.seconds} sn) ✓` : 'Henüz kayıt yok';
+  $<HTMLButtonElement>('playMyVoice').disabled = !info.exists;
 }
 
 async function loadDevices(): Promise<void> {
@@ -129,10 +163,11 @@ function renderStatus(s: Status): void {
 }
 
 async function init(): Promise<void> {
-  const meta = await api.meta();
+  meta = await api.meta();
   settings = await api.getSettings();
   const all = meta.languages.map((l) => ({ value: l.code, label: l.name }));
-  const voiced = meta.languages.filter((l) => meta.voiceLangs.includes(l.code)).map((l) => ({ value: l.code, label: l.name }));
+  const anyVoice = new Set(Object.values(meta.voiceLangs).flat());
+  const voiced = meta.languages.filter((l) => anyVoice.has(l.code)).map((l) => ({ value: l.code, label: l.name }));
 
   fill($('listenTarget'), all, settings.listen.target);
   fill($('speakSource'), all, settings.speak.source);
@@ -141,7 +176,36 @@ async function init(): Promise<void> {
   bindSelect('listenTarget', (v) => ({ listen: { target: v } }));
   bindCheck('speakEnabled', () => settings.speak.enabled, (v) => ({ speak: { enabled: v } }));
   bindSelect('speakSource', (v) => ({ speak: { source: v } }));
-  bindSelect('speakTarget', (v) => ({ speak: { target: v } }));
+  $<HTMLSelectElement>('speakTarget').onchange = async () => {
+    await save({ speak: { target: $<HTMLSelectElement>('speakTarget').value } });
+    syncVoice();
+  };
+  $<HTMLSelectElement>('ttsEngine').onchange = async () => {
+    await save({ speak: { engine: $<HTMLSelectElement>('ttsEngine').value } });
+    syncVoice();
+  };
+  bindSelect('kokoroVoice', (v) => ({ speak: { kokoroVoice: v } }));
+  const speed = $<HTMLInputElement>('speed');
+  speed.value = String(settings.speak.speed);
+  $('speedVal').textContent = `${settings.speak.speed.toFixed(2)}x`;
+  speed.oninput = () => ($('speedVal').textContent = `${Number(speed.value).toFixed(2)}x`);
+  speed.onchange = () => void save({ speak: { speed: Number(speed.value) } });
+  $('recordVoice').onclick = async () => {
+    const btn = $<HTMLButtonElement>('recordVoice');
+    btn.disabled = true;
+    btn.classList.add('recording');
+    let left = RECORD_SECONDS;
+    btn.textContent = `Kaydediliyor… ${left}`;
+    const timer = setInterval(() => (btn.textContent = `Kaydediliyor… ${Math.max(0, --left)}`), 1000);
+    const r = await api.recordVoice(RECORD_SECONDS);
+    clearInterval(timer);
+    btn.disabled = false;
+    btn.classList.remove('recording');
+    btn.textContent = 'Yeniden kaydet';
+    if (r === 'ok') await showVoiceInfo();
+    else $('voiceState').textContent = r;
+  };
+  $('playMyVoice').onclick = () => void api.playMyVoice();
   bindSelect('micDevice', (v) => ({ speak: { micDeviceId: v } }));
   bindSelect('outputDevice', (v) => ({ speak: { outputDevice: v } }));
   bindCheck('monitor', () => settings.speak.monitor, (v) => ({ speak: { monitor: v } }));
@@ -164,7 +228,7 @@ async function init(): Promise<void> {
   $('toggle').onclick = () => void (engine === 'running' ? api.stop() : api.start());
   $('setup').onclick = () => void api.runSetup();
   $('testVoice').onclick = async () => {
-    $('testResult').textContent = 'Hazırlanıyor…';
+    $('testResult').textContent = settings.speak.engine === 'piper' ? 'Hazırlanıyor…' : 'Hazırlanıyor… (ilk seferde model yüklenir, biraz sürebilir)';
     const r = await api.testVoice();
     $('testResult').textContent = r === 'ok' ? 'Çalındı (hem kabloya hem hoparlöre)' : r;
   };
@@ -177,6 +241,9 @@ async function init(): Promise<void> {
   };
 
   syncCards();
+  syncVoice();
+  await showVoiceInfo();
+  if ((await api.voiceInfo()).exists) $('recordVoice').textContent = 'Yeniden kaydet';
   api.onStatus(renderStatus);
   renderStatus(await api.getStatus());
   await loadDevices();

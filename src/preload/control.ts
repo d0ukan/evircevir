@@ -11,5 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   stop: () => ipcRenderer.invoke('engine:stop'),
   devices: () => ipcRenderer.invoke('devices:get'),
   testVoice: () => ipcRenderer.invoke('speak:test'),
+  recordVoice: (seconds: number) => ipcRenderer.invoke('voice:record', seconds),
+  voiceInfo: () => ipcRenderer.invoke('voice:info'),
+  playMyVoice: () => ipcRenderer.invoke('voice:play'),
   onStatus: (fn: (s: AppStatus) => void) => ipcRenderer.on('status', (_e, s: AppStatus) => fn(s)),
 });

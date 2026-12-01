@@ -10,6 +10,7 @@ interface CaptureApi {
   pcm: (chunk: { stream: 'listen' | 'speak'; rate: number; data: Float32Array }) => void;
   log: (line: string) => void;
   playState: (playing: boolean) => void;
+  sample: (s: { rate: number; data: Float32Array }) => void;
   onPlay: (fn: (req: PlayRequest) => void) => void;
 }
 
@@ -64,31 +65,32 @@ async function systemAudio(): Promise<MediaStream> {
 // Voicemod when its input is the cable): translating them makes an endless loop.
 const VIRTUAL_MIC = /voicemod|vb-audio|cable output|virtual/i;
 
-function openMic(deviceId: string | undefined): Promise<MediaStream> {
+/** natural: no echo cancelling or gain riding (for a voice sample to clone). */
+function openMic(deviceId: string | undefined, natural = false): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({
     audio: {
       deviceId: deviceId ? { exact: deviceId } : undefined,
-      echoCancellation: true,
+      echoCancellation: !natural,
       noiseSuppression: true,
-      autoGainControl: true,
+      autoGainControl: !natural,
     },
   });
 }
 
-async function microphone(deviceId: string): Promise<MediaStream> {
+async function microphone(deviceId: string, natural = false): Promise<MediaStream> {
   const useDefault = !deviceId || deviceId === 'default';
-  let stream = await openMic(useDefault ? undefined : deviceId);
+  let stream = await openMic(useDefault ? undefined : deviceId, natural);
   let label = stream.getAudioTracks()[0]?.label ?? '';
-  if (useDefault && VIRTUAL_MIC.test(label)) {
-    // Windows' default mic is a virtual one (e.g. Voicemod): use the first real mic instead.
+  if (VIRTUAL_MIC.test(label)) {
+    // A virtual mic (e.g. Voicemod) would hear the translated voice again: use the first real mic instead.
     const real = (await navigator.mediaDevices.enumerateDevices()).find(
       (d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications' && !VIRTUAL_MIC.test(d.label),
     );
     if (real) {
       for (const t of stream.getTracks()) t.stop();
-      stream = await openMic(real.deviceId);
+      stream = await openMic(real.deviceId, natural);
       label = stream.getAudioTracks()[0]?.label ?? '';
-      api.log(`Windows varsayılan mikrofonu sanal; bunun yerine "${label}" kullanılıyor`);
+      api.log(`${useDefault ? 'Windows varsayılan mikrofonu' : 'Seçili mikrofon'} sanal; bunun yerine "${label}" kullanılıyor`);
     }
   }
   if (VIRTUAL_MIC.test(label)) {
@@ -107,6 +109,40 @@ async function start(opts: { listen: boolean; speak: boolean; micDeviceId: strin
   } catch (err) {
     await stop();
     return `Ses yakalanamadı: ${(err as Error).message}`;
+  }
+}
+
+/** Records `seconds` of the microphone and hands the samples to the main process. */
+async function record(opts: { micDeviceId: string; seconds: number }): Promise<string> {
+  let stream: MediaStream | null = null;
+  let ctx: AudioContext | null = null;
+  try {
+    stream = await microphone(opts.micDeviceId, true);
+    ctx = new AudioContext();
+    if (ctx.state !== 'running') await ctx.resume().catch(() => undefined);
+    await ctx.audioWorklet.addModule('pcm-worklet.js');
+    const source = ctx.createMediaStreamSource(stream);
+    const node = new AudioWorkletNode(ctx, 'pcm-tap');
+    const chunks: Float32Array[] = [];
+    node.port.onmessage = (e: MessageEvent<Float32Array>) => chunks.push(e.data);
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    source.connect(node);
+    node.connect(mute).connect(ctx.destination);
+    await new Promise((r) => setTimeout(r, opts.seconds * 1000));
+    const data = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const c of chunks) {
+      data.set(c, at);
+      at += c.length;
+    }
+    api.sample({ rate: ctx.sampleRate, data });
+    return 'ok';
+  } catch (err) {
+    return `Kayıt yapılamadı: ${(err as Error).message}`;
+  } finally {
+    for (const t of stream?.getTracks() ?? []) t.stop();
+    await ctx?.close().catch(() => undefined);
   }
 }
 
@@ -197,5 +233,5 @@ api.onPlay((req) => {
   void pump();
 });
 
-(window as unknown as { __capture: unknown }).__capture = { start, stop, devices };
+(window as unknown as { __capture: unknown }).__capture = { start, stop, devices, record };
 export {};

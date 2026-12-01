@@ -53,3 +53,61 @@ export function fileNameFromUrl(url: string): string {
   const name = decodeURIComponent(clean.slice(clean.lastIndexOf('/') + 1));
   return name.replace(/[^\w.\-]/g, '_') || 'model.bin';
 }
+
+// --- natural voices ----------------------------------------------------------
+
+export type TtsEngine = 'piper' | 'kokoro' | 'clone';
+
+const KOKORO_BASE = 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0';
+export const KOKORO_MODEL_URL = `${KOKORO_BASE}/kokoro-v1.0.onnx`;
+export const KOKORO_VOICES_URL = `${KOKORO_BASE}/voices-v1.0.bin`;
+
+export interface KokoroVoice {
+  id: string;
+  lang: string;
+  label: string;
+}
+
+// Kokoro-82M v1.0 voices worth offering (the best-rated ones per language).
+export const KOKORO_VOICES: KokoroVoice[] = [
+  { id: 'af_heart', lang: 'en', label: 'Heart — kadın, sıcak (ABD)' },
+  { id: 'af_bella', lang: 'en', label: 'Bella — kadın, enerjik (ABD)' },
+  { id: 'af_nicole', lang: 'en', label: 'Nicole — kadın, yumuşak (ABD)' },
+  { id: 'af_sarah', lang: 'en', label: 'Sarah — kadın (ABD)' },
+  { id: 'af_aoede', lang: 'en', label: 'Aoede — kadın (ABD)' },
+  { id: 'am_michael', lang: 'en', label: 'Michael — erkek (ABD)' },
+  { id: 'am_fenrir', lang: 'en', label: 'Fenrir — erkek, kalın (ABD)' },
+  { id: 'am_puck', lang: 'en', label: 'Puck — erkek, canlı (ABD)' },
+  { id: 'am_echo', lang: 'en', label: 'Echo — erkek (ABD)' },
+  { id: 'bf_emma', lang: 'en', label: 'Emma — kadın (İngiliz)' },
+  { id: 'bf_isabella', lang: 'en', label: 'Isabella — kadın (İngiliz)' },
+  { id: 'bm_george', lang: 'en', label: 'George — erkek (İngiliz)' },
+  { id: 'bm_fable', lang: 'en', label: 'Fable — erkek (İngiliz)' },
+  { id: 'ef_dora', lang: 'es', label: 'Dora — kadın' },
+  { id: 'em_alex', lang: 'es', label: 'Alex — erkek' },
+  { id: 'ff_siwis', lang: 'fr', label: 'Siwis — kadın' },
+  { id: 'if_sara', lang: 'it', label: 'Sara — kadın' },
+  { id: 'im_nicola', lang: 'it', label: 'Nicola — erkek' },
+  { id: 'pf_dora', lang: 'pt', label: 'Dora — kadın (Brezilya)' },
+  { id: 'pm_alex', lang: 'pt', label: 'Alex — erkek (Brezilya)' },
+  { id: 'zf_xiaoxiao', lang: 'zh', label: 'Xiaoxiao — kadın' },
+  { id: 'zm_yunxi', lang: 'zh', label: 'Yunxi — erkek' },
+];
+
+export const KOKORO_LANGS = [...new Set(KOKORO_VOICES.map((v) => v.lang))];
+
+/** Chatterbox: English model, plus the multilingual one for these. */
+export const CLONE_LANGS = ['en', 'ar', 'da', 'de', 'el', 'es', 'fi', 'fr', 'he', 'hi', 'it', 'ja', 'ko', 'ms', 'nl', 'no', 'pl', 'pt', 'ru', 'sv', 'sw', 'tr', 'zh'];
+
+/** The engine that actually speaks `lang`: the chosen one, or Piper when it can't. */
+export function ttsEngineFor(chosen: TtsEngine, lang: string): TtsEngine {
+  if (chosen === 'kokoro' && KOKORO_LANGS.includes(lang)) return 'kokoro';
+  if (chosen === 'clone' && CLONE_LANGS.includes(lang)) return 'clone';
+  return 'piper';
+}
+
+/** A voice for `lang`, keeping `preferred` when it fits. */
+export function kokoroVoiceFor(lang: string, preferred: string): string | null {
+  const fits = KOKORO_VOICES.filter((v) => v.lang === lang);
+  return (fits.find((v) => v.id === preferred) ?? fits[0])?.id ?? null;
+}
